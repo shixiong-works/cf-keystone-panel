@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>节点面板</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <h1>节点面板</h1>
+    <p class="subtitle">只管管理，不经手流量。后端在 Cloudflare，面板在 Vercel，各住各的。</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card" id="backend-card">
+    <h2>后端列表</h2>
+    <p class="hint">一个面板可以挂多个后端。加后端只填四样：名字、Worker 域名、入口钥匙、订阅路径。入口钥匙既是节点凭证，也是面板开这个后端的钥匙——只存在你自己的浏览器里，不经过任何第三方。</p>
+    <div id="backend-list"></div>
+    <form id="add-form" class="form-grid" autocomplete="off">
+      <label>后端名字<input id="f-name" type="text" placeholder="例如：bedrock" required></label>
+      <label>Worker 域名<input id="f-domain" type="text" placeholder="例如：www.ji-keystone.ccwu.cc" required></label>
+      <label>入口钥匙<input id="f-key" type="password" placeholder="后端变量里的那把钥匙" required></label>
+      <label>订阅路径<input id="f-subpath" type="text" placeholder="例如：/c94d37875f6a" required></label>
+      <div class="form-actions"><button type="submit" class="btn primary">添加后端</button></div>
+    </form>
+    <p class="hint small">域名不用带 https://，订阅路径以 / 开头。</p>
+    <div class="section-actions">
+      <button id="btn-export" class="btn" type="button">导出备份</button>
+      <button id="btn-import" class="btn" type="button">导入备份</button>
+      <input id="import-file" type="file" accept=".json,application/json" class="hidden">
+      <span id="backup-status" class="status"></span>
+    </div>
+    <p class="hint small">备份文件里装着全部后端的钥匙，跟钥匙一个待遇：只放你自己的设备里，别发给任何人。换浏览器、换手机时，把导出的那个文件（.json）导入一次就全回来，不用逐个重加。</p>
+  </section>
+
+  <section class="card" id="nodes-card">
+    <h2>通用链接 <span id="current-backend" class="muted"></span></h2>
+    <p class="hint">一个链接走天下：小火箭、v2rayN、v2rayNG、Streisand、Hiddify 等主流客户端都能直接导入；Clash、sing-box、Surge 各有自家方言的链接，后端自己换着吐，一步不出门。节点是哪几个、增删改，都在下面「配置管理」的入口清单里——那里就是唯一的节点视图，这里只管把链接交到你手上。</p>
+    <div id="sub-line" class="sub-line hidden">
+      <span class="sub-label main-label">通用</span>
+      <input id="sub-url" type="text" readonly>
+      <button id="btn-copy-sub" class="btn primary">复制链接</button>
+      <span id="copy-status" class="status"></span>
+    </div>
+    <div id="fmt-lines" class="hidden">
+      <div class="sub-line">
+        <span class="sub-label">Clash</span>
+        <input id="fmt-clash" type="text" readonly>
+        <button class="btn" data-copyfmt="fmt-clash">复制</button>
+      </div>
+      <div class="sub-line">
+        <span class="sub-label">sing-box</span>
+        <input id="fmt-singbox" type="text" readonly>
+        <button class="btn" data-copyfmt="fmt-singbox">复制</button>
+      </div>
+      <div class="sub-line">
+        <span class="sub-label">Surge</span>
+        <input id="fmt-surge" type="text" readonly>
+        <button class="btn" data-copyfmt="fmt-surge">复制</button>
+      </div>
+    </div>
+    <div class="chain-box">
+      <label class="chain-toggle"><input type="checkbox" id="chk-chain"> 家宽链 <span class="muted">—— 勾选后才亮出链接。这条链里带着钥匙，不用时藏着。</span></label>
+      <div id="chain-line" class="sub-line hidden">
+        <input id="chain-url" type="text" readonly>
+        <button id="btn-copy-chain" class="btn primary">复制链接</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="config-card">
+    <h2>配置管理 <span id="config-backend" class="muted"></span></h2>
+    <p class="hint">这里改的是后端 KV 里的当前配置：改完点本段的保存才生效，每段单独保存、单独取消。每次保存，后端都会先把旧配置存成回滚副本，所以改错了能一键退回去。</p>
+    <div class="toolbar">
+      <button id="btn-load-config" class="btn primary">读取配置</button>
+      <span id="config-status" class="status">还没读取。先点「读取配置」。</span>
+    </div>
+    <p id="config-summary" class="status-line hidden"></p>
+
+    <div class="cfg-section">
+      <h3>入口清单</h3>
+      <div id="entries-editor"><p class="muted">读取配置后，这里逐条列出当前入口，可以增删改。</p></div>
+      <div class="entry-add">
+        <input id="entry-new" type="text" placeholder="新入口：域名或 IP，可带 :端口">
+        <button id="btn-entry-add" class="btn">添加一条</button>
+      </div>
+      <details class="bulk-box">
+        <summary>批量导入入口</summary>
+        <p class="hint small">整段粘贴，一行一个（IP / IP:端口 / 域名 / 域名:端口皆可，也可逗号分隔）；想带备注写成 <code>地址#备注</code>。重复和已存在的自动跳过，格式不对的单独列出来，不会混进清单。</p>
+        <textarea id="bulk-editor" class="relay-box" rows="6" placeholder="例如：&#10;104.16.8.8&#10;172.64.230.11:443#US&#10;cf.example.com"></textarea>
+        <div class="section-actions">
+          <button id="btn-bulk-import" class="btn primary" type="button">批量导入</button>
+          <span id="bulk-status" class="status"></span>
+        </div>
+        <p id="bulk-report" class="status-line hidden"></p>
+      </details>
+      <div class="pick-row">
+        <button id="btn-pick-ip" class="btn" type="button">随机优选 IP</button>
+        <button id="btn-pick-domain" class="btn" type="button">随机优选域名</button>
+        <button id="btn-pick-local" class="btn" type="button">本地优选（导入 CFST 结果）</button>
+        <span id="pick-status" class="status"></span>
+      </div>
+      <p class="hint small">随机 IP 和随机域名都会连到外面逐个验活、死的剔除补抽，按快慢取最快的至少 10 条，交到手里的都是测过的。随机域名先去外面抓公开维护的优选域名列表当候选（抓不到就用内置的几十个大候选池），再随机抽测，不只在自家池子里打转。本地优选只认你在本机用 CFST 实测出的结果，导进来才算数。</p>
+      <details class="bulk-box" id="cfst-box">
+        <summary>本地优选：导入 CFST 实测结果</summary>
+        <p class="hint small">推荐工具：<a href="https://github.com/XIU2/CloudflareSpeedTest/releases" target="_blank" rel="noopener">CFST（CloudflareSpeedTest）下载</a>——在本机解压运行（Windows 双击 cfst.exe），跑完把生成的 result.csv 导入这里即可。</p>
+        <p class="hint small">把结果文件（result.csv / result.txt）选进来，或把内容整段粘贴到下面。按延迟从低到高取前 14 条，延迟会记进备注。</p>
+        <textarea id="cfst-editor" class="relay-box" rows="5" placeholder="粘贴 CFST 结果内容（CSV 或每行一个 IP 都行）"></textarea>
+        <div class="section-actions">
+          <input id="cfst-file" type="file" accept=".csv,.txt,text/csv,text/plain">
+          <button id="btn-cfst-import" class="btn primary" type="button">导入实测结果</button>
+          <button id="btn-pick-browser" class="btn" type="button">浏览器辅助测域名</button>
+        </div>
+        <p class="hint small">「浏览器辅助测域名」只是从打开面板的这台设备测几个候选域名快慢，作参考，不算本地优选。</p>
+      </details>
+      <details class="bulk-box">
+        <summary>优选域名池（可维护）</summary>
+        <p class="hint small">一行一个域名。这是你自己的补充候选：随机优选域名外抓/内置候选之外，会把这个池子也并进去一起随机抽测。想恢复出厂六家，点「恢复默认池」。</p>
+        <textarea id="domain-pool-editor" class="relay-box" rows="6"></textarea>
+        <div class="section-actions">
+          <button id="btn-pool-save" class="btn primary" type="button">保存域名池</button>
+          <button id="btn-pool-reset" class="btn" type="button">恢复默认池</button>
+          <span id="domain-pool-status" class="status"></span>
+        </div>
+      </details>
+      <p class="faint-note">添加节点或域名请节制，20–30 条为好，避免延迟测速峰值过高触发 Cloudflare 滥用警告。</p>
+      <div id="parked-box" class="hidden">
+        <h4 class="parked-title">停车场（停用中的入口，不进订阅）</h4>
+        <div id="parked-list"></div>
+      </div>
+      <div class="section-actions">
+        <button id="btn-save-entries" class="btn primary">保存入口清单</button>
+        <button id="btn-cancel-entries" class="btn">取消</button>
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>备用线路（反代）</h3>
+      <p class="hint small">主线路送不回数据时才走备用线路。一行一个，也可以逗号分隔；支持 {colo} 占位符。留空 = 不用备用线路。</p>
+      <textarea id="relay-editor" class="relay-box" rows="3" placeholder="例如：proxyip.example.net:443"></textarea>
+      <p class="faint-note">备用线路不填则走默认；填上即可指定落地，出口在哪由它说了算。</p>
+      <div class="section-actions">
+        <button id="btn-save-relay" class="btn primary">保存备用线路</button>
+        <button id="btn-cancel-relay" class="btn">取消</button>
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>订阅名称</h3>
+      <div class="entry-add">
+        <input id="name-editor" type="text" placeholder="节点名字的前缀，例如 bedrock">
+      </div>
+      <div class="section-actions">
+        <button id="btn-save-name" class="btn primary">保存名称</button>
+        <button id="btn-cancel-name" class="btn">取消</button>
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>家宽池</h3>
+      <p class="hint small">家宽池蓄在后端里：刷新时从公开名单里挑日本家宽存进去，家宽链就从池子里取。写新池前会先把当前池子存成回滚副本，刷坏了能退回来。</p>
+      <p id="pool-status" class="status-line hidden"></p>
+      <div class="section-actions">
+        <button id="btn-refresh-pool" class="btn primary">刷新家宽池</button>
+        <button id="btn-rollback-pool" class="btn danger" disabled>回滚池子</button>
+        <span id="pool-op-status" class="status"></span>
+      </div>
+      <div id="pool-file-row" class="entry-add hidden">
+        <span class="hint small">名单直拉被对方站点挡下了：点<a href="https://www.vpngate.net/api/iphone/" target="_blank" rel="noopener">名单地址</a>在浏览器里打开它，整页就是名单文件（CSV 格式），原样存下来（.csv 或 .txt 都行），再回这里选那个文件，效果一样。</span>
+        <input id="pool-file" type="file" accept=".csv,.txt,text/csv,text/plain">
+      </div>
+    </div>
+
+    <div class="cfg-section">
+      <h3>回滚</h3>
+      <p class="hint small">退回到上一份配置。回滚后两份会对调——后悔了再点一次，就又回来了。</p>
+      <div class="section-actions">
+        <button id="btn-rollback" class="btn danger" disabled>回滚到上一份配置</button>
+        <span id="rollback-status" class="status"></span>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p>面板只做管理：记后端、看节点、改入口、换备用线路、回滚。流量一概不经手。</p>
+  </footer>
+</main>
+<div id="warn-modal" class="modal hidden">
+  <div class="warn-box">
+    <p class="warn-text">请先关闭本机 VPN 再优选。<br>优选是给本地网络选路，不是给 VPN 选路——挂着 VPN 测，测的全是歪的。</p>
+    <div class="warn-actions">
+      <button id="warn-cancel" class="btn" type="button">取消</button>
+      <button id="warn-ok" class="btn primary" type="button">已关闭，继续</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
