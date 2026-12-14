@@ -13,6 +13,14 @@ cf-keystone 的管理面板：纯静态页面（HTML/CSS/JS），没有构建步
 - 这是静态站，Vercel 导入时框架选 **Other**，构建命令、安装命令都留空（仓库里的 `vercel.json` 已经写死，不用改）。
 - 不绑自定义域名也能用，只是 `vercel.app` 地址在某些网络下打开慢或打不开；想长期用，建议按下面绑自己的域名。
 
+### 新手容易卡住的几个点（实测）
+
+- **导入框要填完整仓库地址**：如果页面让你填仓库，填 `https://github.com/shixiong-works/cf-keystone-panel` 这一整串，只填仓名 `cf-keystone-panel` 会报「无效的存储库 URL」。
+- **私有存储库名称别跟正式仓重名**：创建时右边那个名称是 Vercel 在你 GitHub 名下新建的副本仓，换个名字，比如 `keystone-panel-test`，免得跟正式的 `cf-keystone-panel` 分不清。
+- **项目建在谁名下，看 Vercel 连的是哪个 GitHub 号**：Vercel 连着哪个 GitHub 账号，项目和副本仓就建在那个账号下面。想建在哪个号，先确认 Vercel 里连的是它。
+- **框架选 Other，构建命令留空**：这是静态站，不用填构建/安装命令，仓库里的 `vercel.json` 已经写好，页面上保持默认一路确认即可。
+- **部署完点「访问」验一遍**：打开面板页面，确认能看到后端列表、订阅链接旁有「显示二维码」按钮，才算真部署成功。
+
 ## 绑自定义域名（自己动手，几分钟）
 
 1. 打开 Vercel 里这个项目的 **Settings → Domains**，输入你想用的域名（比如 `panel.你的域名`），点 **Add**。
