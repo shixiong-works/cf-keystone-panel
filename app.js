@@ -230,6 +230,292 @@
     copyText(subUrl(b), '通用链接已复制，去客户端里粘贴更新。');
   };
 
+  // ---------- 通用订阅二维码（浏览器本地生成） ----------
+  // 订阅链接带着钥匙，所以二维码只能在这台浏览器里现画，绝不送第三方接口。
+  // 编码器自带在下面：字节模式、纠错等级 M、版本 1–10 按长度自动选
+  // （M 级字节容量上限 213 字节，常见订阅链接绰绰有余；再长就走复制链接）。
+  var QR_EC_PER_BLOCK_M = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
+  var QR_NUM_BLOCKS_M = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  var QR_ALIGN_CENTERS = [[], [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34],
+    [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+
+  function qrUtf8Bytes(str) {
+    if (window.TextEncoder) return Array.from(new TextEncoder().encode(str));
+    var bin = unescape(encodeURIComponent(str)), out = [];
+    for (var i = 0; i < bin.length; i++) out.push(bin.charCodeAt(i));
+    return out;
+  }
+  function qrRawModules(ver) {
+    var result = (16 * ver + 128) * ver + 64;
+    if (ver >= 2) {
+      var numAlign = Math.floor(ver / 7) + 2;
+      result -= (25 * numAlign - 10) * numAlign - 55;
+      if (ver >= 7) result -= 36;
+    }
+    return result;
+  }
+  function qrDataCodewords(ver) {
+    return Math.floor(qrRawModules(ver) / 8) - QR_EC_PER_BLOCK_M[ver] * QR_NUM_BLOCKS_M[ver];
+  }
+  function qrByteCapacity(ver) {
+    var countBits = ver <= 9 ? 8 : 16;
+    return Math.floor((qrDataCodewords(ver) * 8 - 4 - countBits) / 8);
+  }
+  // GF(256) 运算（本原多项式 0x11D），给 Reed–Solomon 纠错用。
+  function qrGfMul(x, y) {
+    var z = 0;
+    for (var i = 7; i >= 0; i--) {
+      z = (z << 1) ^ ((z >>> 7) * 0x11D);
+      if (((y >>> i) & 1) !== 0) z ^= x;
+    }
+    return z;
+  }
+  function qrRsDivisor(deg) {
+    var result = [], i, j;
+    for (i = 0; i < deg - 1; i++) result.push(0);
+    result.push(1);
+    var root = 1;
+    for (i = 0; i < deg; i++) {
+      for (j = 0; j < result.length; j++) {
+        result[j] = qrGfMul(result[j], root);
+        if (j + 1 < result.length) result[j] ^= result[j + 1];
+      }
+      root = qrGfMul(root, 0x02);
+    }
+    return result;
+  }
+  function qrRsRemainder(data, divisor) {
+    var result = divisor.map(function () { return 0; });
+    data.forEach(function (b) {
+      var factor = b ^ result.shift();
+      result.push(0);
+      divisor.forEach(function (coef, i) { result[i] ^= qrGfMul(coef, factor); });
+    });
+    return result;
+  }
+  function qrEncodeBytes(bytes) {
+    var ver = 0, v;
+    for (v = 1; v <= 10; v++) { if (bytes.length <= qrByteCapacity(v)) { ver = v; break; } }
+    if (!ver) return null;
+    var bits = [];
+    function pushBits(val, len) { for (var i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); }
+    pushBits(0x4, 4); // 字节模式
+    pushBits(bytes.length, ver <= 9 ? 8 : 16);
+    bytes.forEach(function (b) { pushBits(b, 8); });
+    var capacityBits = qrDataCodewords(ver) * 8;
+    pushBits(0, Math.min(4, capacityBits - bits.length)); // 终止符
+    pushBits(0, (8 - bits.length % 8) % 8); // 对齐到字节
+    for (var pad = 0xEC; bits.length < capacityBits; pad ^= 0xEC ^ 0x11) pushBits(pad, 8);
+    var data = [];
+    for (var i = 0; i < bits.length; i += 8) {
+      var byte = 0;
+      for (var j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
+      data.push(byte);
+    }
+    // 分块 + 纠错 + 交织
+    var ecLen = QR_EC_PER_BLOCK_M[ver], numBlocks = QR_NUM_BLOCKS_M[ver];
+    var rawCodewords = Math.floor(qrRawModules(ver) / 8);
+    var numShort = numBlocks - rawCodewords % numBlocks;
+    var shortLen = Math.floor(rawCodewords / numBlocks);
+    var divisor = qrRsDivisor(ecLen), blocks = [], k = 0, bi;
+    for (bi = 0; bi < numBlocks; bi++) {
+      var datLen = shortLen - ecLen + (bi >= numShort ? 1 : 0);
+      var block = data.slice(k, k + datLen);
+      k += datLen;
+      blocks.push({ data: block, ecc: qrRsRemainder(block, divisor) });
+    }
+    var result = [];
+    var maxData = Math.max.apply(null, blocks.map(function (b) { return b.data.length; }));
+    for (i = 0; i < maxData; i++) blocks.forEach(function (b) { if (i < b.data.length) result.push(b.data[i]); });
+    for (i = 0; i < ecLen; i++) blocks.forEach(function (b) { result.push(b.ecc[i]); });
+    return { version: ver, codewords: result };
+  }
+  function qrBuildMatrix(ver, codewords) {
+    var size = ver * 4 + 17, x, y;
+    var modules = [], isFunc = [];
+    for (y = 0; y < size; y++) {
+      modules.push(new Array(size).fill(false));
+      isFunc.push(new Array(size).fill(false));
+    }
+    function setFunc(px, py, val) {
+      if (0 <= px && px < size && 0 <= py && py < size) { modules[py][px] = val; isFunc[py][px] = true; }
+    }
+    // 时序线
+    for (var i = 0; i < size; i++) {
+      setFunc(6, i, i % 2 === 0);
+      setFunc(i, 6, i % 2 === 0);
+    }
+    // 三个定位角（含分隔白边）
+    function finder(cx, cy) {
+      for (var dy = -4; dy <= 4; dy++) for (var dx = -4; dx <= 4; dx++) {
+        var dist = Math.max(Math.abs(dx), Math.abs(dy));
+        setFunc(cx + dx, cy + dy, dist !== 2 && dist !== 4);
+      }
+    }
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    // 对齐图案
+    var centers = QR_ALIGN_CENTERS[ver];
+    centers.forEach(function (cy, yi) {
+      centers.forEach(function (cx, xi) {
+        var corner = (xi === 0 && yi === 0) || (xi === 0 && yi === centers.length - 1) ||
+          (xi === centers.length - 1 && yi === 0);
+        if (corner) return;
+        for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) {
+          setFunc(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+        }
+      });
+    });
+    // 先占住格式信息位置（内容等选完掩码再填），左下固定黑块一并定下
+    function drawFormat(mask) {
+      var data = mask; // 纠错 M 的格式指示位是 00，高 2 位为 0
+      var rem = data;
+      for (var i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      var bits = ((data << 10) | rem) ^ 0x5412;
+      function bit(i) { return ((bits >>> i) & 1) !== 0; }
+      for (var i = 0; i <= 5; i++) setFunc(8, i, bit(i));
+      setFunc(8, 7, bit(6)); setFunc(8, 8, bit(7)); setFunc(7, 8, bit(8));
+      for (var i = 9; i < 15; i++) setFunc(14 - i, 8, bit(i));
+      for (var i = 0; i < 8; i++) setFunc(size - 1 - i, 8, bit(i));
+      for (var i = 8; i < 15; i++) setFunc(8, size - 15 + i, bit(i));
+      setFunc(8, size - 8, true);
+    }
+    drawFormat(0);
+    // 版本信息（7 版以上）
+    if (ver >= 7) {
+      var rem = ver;
+      for (var i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
+      var vbits = (ver << 12) | rem;
+      for (var i = 0; i < 18; i++) {
+        var val = ((vbits >>> i) & 1) !== 0;
+        setFunc(size - 11 + i % 3, Math.floor(i / 3), val);
+        setFunc(Math.floor(i / 3), size - 11 + i % 3, val);
+      }
+    }
+    // 数据蛇形填入（跳过第 6 列时序线），余位填 0
+    var allBits = [];
+    codewords.forEach(function (b) { for (var i = 7; i >= 0; i--) allBits.push((b >>> i) & 1); });
+    var bitIdx = 0;
+    for (var right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (var vert = 0; vert < size; vert++) {
+        for (var j = 0; j < 2; j++) {
+          x = right - j;
+          var upward = ((right + 1) & 2) === 0;
+          y = upward ? size - 1 - vert : vert;
+          if (!isFunc[y][x]) {
+            modules[y][x] = bitIdx < allBits.length ? allBits[bitIdx] === 1 : false;
+            bitIdx++;
+          }
+        }
+      }
+    }
+    // 八种掩码逐个试，按四条罚分规则挑最顺眼（最易扫）的那个
+    function maskBit(mask, mx, my) {
+      switch (mask) {
+        case 0: return (mx + my) % 2 === 0;
+        case 1: return my % 2 === 0;
+        case 2: return mx % 3 === 0;
+        case 3: return (mx + my) % 3 === 0;
+        case 4: return (Math.floor(mx / 3) + Math.floor(my / 2)) % 2 === 0;
+        case 5: return (mx * my) % 2 + (mx * my) % 3 === 0;
+        case 6: return ((mx * my) % 2 + (mx * my) % 3) % 2 === 0;
+        default: return ((mx + my) % 2 + (mx * my) % 3) % 2 === 0;
+      }
+    }
+    function applyMask(mask) {
+      for (var my = 0; my < size; my++) for (var mx = 0; mx < size; mx++) {
+        if (!isFunc[my][mx] && maskBit(mask, mx, my)) modules[my][mx] = !modules[my][mx];
+      }
+    }
+    function penalty() {
+      var score = 0, runColor, runLen, dark = 0;
+      function runPenalty(line) {
+        var s = 0, color = line[0], len = 1;
+        for (var i = 1; i <= line.length; i++) {
+          if (i < line.length && line[i] === color) len++;
+          else { if (len >= 5) s += 3 + (len - 5); color = line[i]; len = 1; }
+        }
+        return s;
+      }
+      for (var yy = 0; yy < size; yy++) {
+        score += runPenalty(modules[yy]);
+        score += runPenalty(modules.map(function (row) { return row[yy]; }));
+        for (var xx = 0; xx < size; xx++) {
+          if (modules[yy][xx]) dark++;
+          if (xx + 1 < size && yy + 1 < size &&
+              modules[yy][xx] === modules[yy][xx + 1] &&
+              modules[yy][xx] === modules[yy + 1][xx] &&
+              modules[yy][xx] === modules[yy + 1][xx + 1]) score += 3;
+        }
+      }
+      var pat1 = [1,0,1,1,1,0,1,0,0,0,0], pat2 = [0,0,0,0,1,0,1,1,1,0,1];
+      function patternPenalty(line) {
+        var s = 0;
+        for (var i = 0; i + 11 <= line.length; i++) {
+          var m1 = true, m2 = true;
+          for (var j = 0; j < 11; j++) {
+            if ((line[i + j] ? 1 : 0) !== pat1[j]) m1 = false;
+            if ((line[i + j] ? 1 : 0) !== pat2[j]) m2 = false;
+          }
+          if (m1 || m2) s += 40;
+        }
+        return s;
+      }
+      for (var yy = 0; yy < size; yy++) {
+        score += patternPenalty(modules[yy]);
+        score += patternPenalty(modules.map(function (row) { return row[yy]; }));
+      }
+      var total = size * size;
+      var k = Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1;
+      if (k > 0) score += k * 10;
+      return score;
+    }
+    var bestMask = 0, bestScore = Infinity;
+    for (var mask = 0; mask < 8; mask++) {
+      applyMask(mask);
+      drawFormat(mask);
+      var s = penalty();
+      if (s < bestScore) { bestScore = s; bestMask = mask; }
+      applyMask(mask); // 掩码是异或，再涂一次就还原
+    }
+    applyMask(bestMask);
+    drawFormat(bestMask);
+    return { size: size, modules: modules };
+  }
+  function qrEncodeText(text) {
+    var enc = qrEncodeBytes(qrUtf8Bytes(text));
+    if (!enc) return null;
+    var built = qrBuildMatrix(enc.version, enc.codewords);
+    return { version: enc.version, size: built.size, modules: built.modules };
+  }
+
+  $('btn-show-qr').onclick = function () {
+    var b = active();
+    if (!b) return;
+    var qr = qrEncodeText(subUrl(b));
+    if (!qr) {
+      alert('这个订阅链接太长，二维码装不下。走旁边的「复制链接」粘贴导入，一样能用。');
+      return;
+    }
+    var canvas = $('qr-canvas');
+    var cell = Math.max(4, Math.floor(320 / (qr.size + 8)));
+    var dim = (qr.size + 8) * cell;
+    canvas.width = dim;
+    canvas.height = dim;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, dim, dim);
+    ctx.fillStyle = '#000000';
+    for (var y = 0; y < qr.size; y++) for (var x = 0; x < qr.size; x++) {
+      if (qr.modules[y][x]) ctx.fillRect((x + 4) * cell, (y + 4) * cell, cell, cell);
+    }
+    $('qr-modal').classList.remove('hidden');
+  };
+  $('qr-close').onclick = function () { $('qr-modal').classList.add('hidden'); };
+  $('qr-modal').addEventListener('click', function (e) {
+    if (e.target === this) this.classList.add('hidden');
+  });
+
   document.querySelectorAll('[data-copyfmt]').forEach(function (btn) {
     btn.onclick = function () {
       var inp = $(btn.getAttribute('data-copyfmt'));

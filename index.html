@@ -43,6 +43,7 @@
       <span class="sub-label main-label">通用</span>
       <input id="sub-url" type="text" readonly>
       <button id="btn-copy-sub" class="btn primary">复制链接</button>
+      <button id="btn-show-qr" class="btn" type="button">显示二维码</button>
       <span id="copy-status" class="status"></span>
     </div>
     <div id="fmt-lines" class="hidden">
@@ -194,6 +195,16 @@
     <div class="warn-actions">
       <button id="warn-cancel" class="btn" type="button">取消</button>
       <button id="warn-ok" class="btn primary" type="button">已关闭，继续</button>
+    </div>
+  </div>
+</div>
+<div id="qr-modal" class="modal hidden">
+  <div class="qr-box">
+    <h3>通用订阅二维码</h3>
+    <canvas id="qr-canvas" width="320" height="320"></canvas>
+    <p class="hint small">拿手机客户端扫这个码导入。二维码就在这台浏览器里现生成的，链接带着钥匙，不经过任何第三方。</p>
+    <div class="warn-actions">
+      <button id="qr-close" class="btn primary" type="button">关闭</button>
     </div>
   </div>
 </div>

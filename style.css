@@ -56,6 +56,10 @@ table.cfg td.mono { font-family: monospace; font-size: 13px; }
 .warn-box { background: #fff; color: #000; border: 3px solid #d92d20; border-radius: 10px; max-width: 420px; width: 100%; padding: 20px; }
 .warn-text { font-size: 16px; line-height: 1.7; margin: 0 0 14px; }
 .warn-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.qr-box { background: #fff; color: #1c2733; border-radius: 10px; max-width: 380px; width: 100%; padding: 20px; text-align: center; }
+.qr-box h3 { margin: 0 0 12px; font-size: 17px; }
+.qr-box canvas { display: block; margin: 0 auto; max-width: 100%; height: auto; image-rendering: pixelated; }
+.qr-box .hint { text-align: left; }
 .obs-chip { font-size: 12px; background: #eef2f5; color: #33475c; border-radius: 4px; padding: 2px 8px; }
 .obs-chip.hot { background: #fdecea; color: #b3261e; }
 .entry-row .note-inp { flex: 0 1 170px; font-family: inherit; }
