@@ -1,5 +1,7 @@
 # cf-keystone 面板（前端）
 
+> 如果这个面板对你有帮助，点个 ⭐ Star 收藏一下，就是最大的感谢。
+
 cf-keystone 的管理面板：纯静态页面（HTML/CSS/JS），没有构建步骤，不需要服务器。面板本身不存你的配置，配置存在你自己 Cloudflare 账号的 KV 里，面板只是隔着浏览器去读写它。
 
 ## 一键部署到 Vercel
@@ -40,3 +42,13 @@ cf-keystone 的管理面板：纯静态页面（HTML/CSS/JS），没有构建步
 - 后端与本地一键部署工具：[cf-keystone](https://github.com/shixiong-works/cf-keystone)
 - 博客教程：https://shixiong.is-a.si/blog/
 - 导航：https://shixiong.is-a.si/
+
+---
+
+## 致谢前人
+
+我们是踩着前人的路走到这里的，不是自己爬起来的。
+
+感谢 cmliu（cmliussss）的 edgetunnel 与长期维护的公共中转，把光照了出去；感谢 Joey 的面板思路、xmwengxing 的 CFPilot 开先河之举，以及 eooce 等开源作者在机制上的启发。还有许多叫不上名字、把教程和经验留在公开处的人。
+
+后人记得你们。愿后来的人，也能踩着我们的路，少走一点弯路。
